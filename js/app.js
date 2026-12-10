@@ -1,0 +1,55 @@
+// 起動、タブ切り替え、保存と同期
+import { loadState, saveState } from "./state.js";
+import { flush } from "./sync.js";
+import * as counter from "./ui/counter.js";
+import * as stats from "./ui/stats.js";
+import * as records from "./ui/records.js";
+import * as settings from "./ui/settings.js";
+
+const SCREENS = { counter, stats, records, settings };
+const storage = window.localStorage;
+const state = loadState(storage);
+let tab = "counter";
+let syncing = false;
+let syncAgain = false;
+
+async function trySync() {
+  if (!state.settings.gasUrl || state.outbox.length === 0) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  try {
+    await flush(state);
+    saveState(storage, state);
+    window.dispatchEvent(new CustomEvent("sync-updated"));
+  } finally {
+    syncing = false;
+    if (syncAgain) { syncAgain = false; trySync(); }
+  }
+}
+
+const ctx = {
+  state,
+  save() {
+    saveState(storage, state);
+    trySync();
+  },
+  sync: trySync,
+  rerender: render,
+  go(t) { tab = t; render(); },
+};
+
+function render() {
+  const root = document.getElementById("view");
+  root.replaceChildren();
+  for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("active", b.dataset.tab === tab);
+  SCREENS[tab].render(root, ctx);
+}
+
+document.getElementById("tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) ctx.go(b.dataset.tab);
+});
+window.addEventListener("online", trySync);
+
+render();
+trySync();
