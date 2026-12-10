@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emptyState, enqueue, upsertShop, startSession, upsertMachine } from "../js/state.js";
-import { flush, fetchDump, restore, syncErrorMessage } from "../js/sync.js";
+import { flush, fetchDump, restore, syncErrorMessage, ping, BATCH_SIZE } from "../js/sync.js";
 
 const URL_ = "https://script.google.com/macros/s/xyz/exec";
 function configured() {
@@ -65,7 +65,7 @@ test("送信本文は合言葉と ops、text/plain の POST", async () => {
 test("圏外では送信待ちが残る", async () => {
   const s = configured();
   const f = fakeFetch(() => { throw new TypeError("Load failed"); });
-  assert.deepEqual(await flush(s, f), { ok: false, error: "NETWORK" });
+  assert.deepEqual(await flush(s, f, false), { ok: false, error: "NETWORK" });
   assert.equal(s.outbox.length, 1);
   assert.equal(s.settings.lastSyncError, "NETWORK");
 });
@@ -117,7 +117,7 @@ test("fetchDump は合言葉付き GET", async () => {
 
 test("fetchDump の失敗分類", async () => {
   const s = configured();
-  assert.deepEqual(await fetchDump(s, fakeFetch(() => { throw new Error("x"); })), { ok: false, error: "NETWORK" });
+  assert.deepEqual(await fetchDump(s, fakeFetch(() => { throw new Error("x"); }), false), { ok: false, error: "NETWORK" });
   assert.deepEqual(await fetchDump(s, fakeFetch(() => ({ body: "<html>" }))), { ok: false, error: "BAD_RESPONSE" });
   s.settings.gasUrl = "";
   assert.deepEqual(await fetchDump(s, fakeFetch(() => ({ body: "{}" }))), { ok: false, error: "NOT_CONFIGURED" });
@@ -149,4 +149,55 @@ test("エラーの日本語表示", () => {
   assert.equal(syncErrorMessage("NOT_CONFIGURED"), "連携が設定されていません");
   assert.equal(syncErrorMessage("BAD_RESPONSE"), "スプレッドシートの公開設定を確認してください");
   assert.equal(syncErrorMessage("XYZ"), "送信に失敗しました（XYZ）");
+});
+
+test("電波があるのに届かないときは UNREACHABLE（公開設定の誤りもここに入る）", async () => {
+  const s = configured();
+  const f = fakeFetch(() => { throw new TypeError("Load failed"); });
+  assert.deepEqual(await flush(s, f, true), { ok: false, error: "UNREACHABLE" });
+  assert.equal(s.outbox.length, 1);
+  assert.equal(s.settings.lastSyncError, "UNREACHABLE");
+  assert.match(syncErrorMessage("UNREACHABLE"), /アクセスできるユーザー：全員/);
+  assert.match(syncErrorMessage("UNREACHABLE"), /\/exec/);
+});
+
+test(`送信待ちは ${50} 件ずつ分けて送る`, async () => {
+  assert.equal(BATCH_SIZE, 50);
+  const s = configured();
+  for (let i = 0; i < 119; i++) enqueue(s, { op: "upsert", kind: "record", id: `r${i}`, data: {} });
+  const f = fakeFetch(() => ({ body: '{"ok":true}' }));
+  assert.deepEqual(await flush(s, f), { ok: true, sent: 120 });
+  assert.deepEqual(f.calls.map((c) => JSON.parse(c.init.body).ops.length), [50, 50, 20]);
+  assert.deepEqual(s.outbox, []);
+});
+
+test("途中で失敗したら、送れた分だけ消えて残りは残る", async () => {
+  const s = configured();
+  for (let i = 0; i < 99; i++) enqueue(s, { op: "upsert", kind: "record", id: `r${i}`, data: {} });
+  let n = 0;
+  const f = fakeFetch(() => (++n === 1 ? { body: '{"ok":true}' } : { body: '{"ok":false,"error":"BAD_TOKEN"}' }));
+  assert.deepEqual(await flush(s, f), { ok: false, error: "BAD_TOKEN" });
+  assert.equal(s.outbox.length, 50);
+  assert.equal(s.outbox[0].id, "r49");
+  assert.equal(typeof s.settings.lastSyncAt, "string");
+});
+
+test("ping は合言葉付き GET で接続を確かめる", async () => {
+  const s = configured();
+  const f = fakeFetch(() => ({ body: '{"ok":true}' }));
+  assert.deepEqual(await ping(s, f), { ok: true });
+  assert.equal(f.calls[0].url, `${URL_}?action=ping&token=${encodeURIComponent("あいことば")}`);
+  assert.deepEqual(await ping(s, fakeFetch(() => ({ body: '{"ok":false,"error":"BAD_TOKEN"}' }))), { ok: false, error: "BAD_TOKEN" });
+  assert.deepEqual(await ping(s, fakeFetch(() => { throw new Error("x"); }), false), { ok: false, error: "NETWORK" });
+  s.settings.gasUrl = "";
+  assert.deepEqual(await ping(s, f), { ok: false, error: "NOT_CONFIGURED" });
+});
+
+test("合言葉が空なら送らない", async () => {
+  const s = configured();
+  s.settings.token = "";
+  const f = fakeFetch(() => ({ body: '{"ok":true}' }));
+  assert.deepEqual(await flush(s, f), { ok: false, error: "NOT_CONFIGURED" });
+  assert.deepEqual(await ping(s, f), { ok: false, error: "NOT_CONFIGURED" });
+  assert.equal(f.calls.length, 0);
 });

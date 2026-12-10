@@ -14,7 +14,7 @@ let syncing = false;
 let syncAgain = false;
 
 async function trySync() {
-  if (!state.settings.gasUrl || state.outbox.length === 0) return;
+  if (!state.settings.gasUrl || !state.settings.token || state.outbox.length === 0) return;
   if (syncing) { syncAgain = true; return; }
   syncing = true;
   try {
@@ -50,6 +50,10 @@ document.getElementById("tabs").addEventListener("click", (e) => {
   if (b) ctx.go(b.dataset.tab);
 });
 window.addEventListener("online", trySync);
+// iPhone のホーム画面アプリは再読み込みされず裏から戻ることが多いので、表示されたときにも送る
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") trySync();
+});
 
 // ホーム画面から開かれていなければ追加方法を案内する
 const BANNER_KEY = "slot-tracker-banner-closed";
@@ -60,7 +64,7 @@ function showInstallBanner() {
   el.dataset.testid = "install-banner";
   el.replaceChildren();
   const p = document.createElement("p");
-  p.textContent = "Safari の共有ボタン →「ホーム画面に追加」から追加して使ってください。追加しないと、しばらく開かなかったときにデータが消えることがあります。";
+  p.textContent = "Safari の共有ボタン →「ホーム画面に追加」から追加して使ってください。追加しないと、しばらく開かなかったときにデータが消えることがあります。なお、Safari で入力したデータはホーム画面のアプリには引き継がれません。先に追加してから使い始めてください。";
   const close = document.createElement("button");
   close.className = "small";
   close.dataset.testid = "install-banner-close";

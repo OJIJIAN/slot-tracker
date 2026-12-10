@@ -50,28 +50,46 @@ function sheetFor(kind) {
   return sh;
 }
 
-function findRow(sh, id) {
+// 1 回のリクエストで、シートごとに 1 回だけ読み込み、変更をまとめて書き込む
+function applyOps(kind, ops) {
+  var def = SHEETS[kind];
+  var sh = sheetFor(kind);
   var values = sh.getDataRange().getValues();
+  var width = def.header.length;
+  var existing = {};
   for (var i = 1; i < values.length; i++) {
-    if (String(values[i][0]) === String(id)) return i + 1;
+    existing[String(values[i][0])] = { rowNo: i + 1, row: null, deleted: false };
   }
-  return -1;
-}
-
-function apply(op) {
-  var def = SHEETS[op.kind];
-  if (!def) return false;
-  var sh = sheetFor(op.kind);
-  var rowNo = findRow(sh, op.id);
-  if (op.op === "delete") {
-    if (rowNo > 0) sh.deleteRow(rowNo);
-    return true;
+  var added = {};
+  var addedOrder = [];
+  var applied = 0;
+  ops.forEach(function (op) {
+    var id = String(op.id);
+    if (op.op === "delete") {
+      if (added[id]) { delete added[id]; addedOrder = addedOrder.filter(function (x) { return x !== id; }); }
+      else if (existing[id]) existing[id].deleted = true;
+      applied++;
+      return;
+    }
+    if (op.op !== "upsert" || !op.data) return;
+    var row = def.row(op.data).map(safe).concat([JSON.stringify(op.data)]);
+    if (existing[id]) { existing[id].row = row; existing[id].deleted = false; }
+    else { if (!added[id]) addedOrder.push(id); added[id] = row; }
+    applied++;
+  });
+  Object.keys(existing).forEach(function (id) {
+    var e = existing[id];
+    if (e.row && !e.deleted) sh.getRange(e.rowNo, 1, 1, width).setValues([e.row]);
+  });
+  if (addedOrder.length) {
+    var rows = addedOrder.map(function (id) { return added[id]; });
+    sh.getRange(values.length + 1, 1, rows.length, width).setValues(rows);
   }
-  if (op.op !== "upsert" || !op.data) return false;
-  var row = def.row(op.data).map(safe).concat([JSON.stringify(op.data)]);
-  if (rowNo > 0) sh.getRange(rowNo, 1, 1, row.length).setValues([row]);
-  else sh.appendRow(row);
-  return true;
+  Object.keys(existing).map(function (id) { return existing[id]; })
+    .filter(function (e) { return e.deleted; })
+    .sort(function (a, b) { return b.rowNo - a.rowNo; })
+    .forEach(function (e) { sh.deleteRow(e.rowNo); });
+  return applied;
 }
 
 function doPost(e) {
@@ -86,8 +104,13 @@ function doPost(e) {
   lock.waitLock(30000);
   try {
     Object.keys(SHEETS).forEach(sheetFor);
+    var byKind = {};
+    (body.ops || []).forEach(function (op) {
+      if (!SHEETS[op.kind]) return;
+      (byKind[op.kind] = byKind[op.kind] || []).push(op);
+    });
     var applied = 0;
-    (body.ops || []).forEach(function (op) { if (apply(op)) applied++; });
+    Object.keys(byKind).forEach(function (kind) { applied += applyOps(kind, byKind[kind]); });
     return out({ ok: true, applied: applied });
   } finally {
     lock.releaseLock();
@@ -107,6 +130,7 @@ function readAll(kind) {
 function doGet(e) {
   var p = (e && e.parameter) || {};
   if (p.token !== TOKEN) return out({ ok: false, error: "BAD_TOKEN" });
+  if (p.action === "ping") return out({ ok: true });
   if (p.action === "dump") {
     return out({ ok: true, records: readAll("record"), machines: readAll("machine"), shops: readAll("shop") });
   }

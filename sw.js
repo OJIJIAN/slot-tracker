@@ -1,5 +1,9 @@
-// オフライン用 Service Worker：キャッシュを先に返し、裏で取り直して次回に新しい版を使う
-const CACHE = "slot-tracker-v1";
+// オフライン用 Service Worker
+// 版（VERSION）ごとのキャッシュに全ファイルをまとめて入れ、その版のキャッシュだけから返す。
+// 1 ファイルずつ取り直すと、更新が途中で途切れたときに新旧のファイルが混ざって開けなくなるため。
+// アプリのファイルを変えたら `npm run bump` で VERSION を更新する（テストで確認している）。
+const VERSION = "1af3dc81b855";
+const CACHE = `slot-tracker-${VERSION}`;
 const APP_FILES = [
   "./",
   "index.html",
@@ -23,12 +27,14 @@ const APP_FILES = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(APP_FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(APP_FILES.map((f) => new Request(f, { cache: "no-cache" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith("slot-tracker-") && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -37,15 +43,11 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(caches.open(CACHE).then(async (cache) => {
     const cached = await cache.match(req, { ignoreSearch: true });
-    const network = fetch(req).then((res) => {
-      if (res && res.ok) cache.put(req, res.clone());
-      return res;
-    }).catch(() => null);
-    if (cached) {
-      e.waitUntil(network);
-      return cached;
+    if (cached) return cached;
+    try {
+      return await fetch(req);
+    } catch {
+      return new Response("オフラインです", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
     }
-    const res = await network;
-    return res || new Response("オフラインです", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   }));
 });

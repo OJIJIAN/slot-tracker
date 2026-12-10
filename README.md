@@ -21,5 +21,5 @@ npm run e2e     # 画面の通しテスト（Playwright、iPhone サイズ）
 
 - `js/` … 画面とロジック（`estimate.js` 設定推測、`money.js` 収支、`state.js` 保存、`sync.js` スプレッドシート同期）
 - `gas/Code.gs` … スプレッドシートに貼る Apps Script
-- `sw.js` … オフライン用 Service Worker（ファイルを増やしたら `APP_FILES` にも追加）
+- `sw.js` … オフライン用 Service Worker。ファイルを増やしたら `APP_FILES` にも追加し、アプリのファイルを変えたら `npm run bump` で版を更新する（忘れるとテストが失敗します）
 - 設計：`docs/superpowers/specs/`、実装計画：`docs/superpowers/plans/`

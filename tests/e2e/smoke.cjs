@@ -235,6 +235,112 @@ step("オフラインでも開ける", async (page, context) => {
 
 
 
+// ---------- 最終レビューの修正 ----------
+const GAS = "https://script.google.com/macros/s/test/exec";
+const posts = [];
+let gasMode = "ok";
+async function routeGas(context) {
+  await context.route("https://script.google.com/**", async (route) => {
+    if (gasMode === "down") return route.abort("failed");
+    if (route.request().method() === "POST") posts.push(JSON.parse(route.request().postData()));
+    return route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: '{"ok":true}' });
+  });
+}
+
+step("入力欄は 16px 以上、ボタンはダブルタップで拡大しない", async (page) => {
+  await page.click(tid("tab-settings"));
+  await page.click(tid("machine-new"));
+  const r = await page.evaluate(() => {
+    const fs = (el) => parseFloat(getComputedStyle(el).fontSize);
+    return {
+      name: fs(document.querySelector('[data-testid="machine-name"]')),
+      touch: getComputedStyle(document.querySelector('[data-testid="item-add"]')).touchAction,
+    };
+  });
+  assert.ok(r.name >= 16, `font=${r.name}`);
+  assert.equal(r.touch, "manipulation");
+  await page.click(tid("item-add"));
+  const v = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-f="value-0"]')).fontSize));
+  assert.ok(v >= 16, `value font=${v}`);
+});
+
+step("設定の並びを変えた直後のタップが消えない", async (page) => {
+  await page.fill(tid("machine-settings"), "1,2,3");
+  await page.click(tid("item-add"));
+  assert.equal(await page.locator(tid("item-row")).count(), 2);
+  assert.equal(await page.locator(tid("item-row")).nth(0).locator('[data-f="value-2"]').count(), 1);
+  await page.locator(tid("item-row")).nth(0).locator('[data-f="name"]').fill("A");
+  await page.locator(tid("item-row")).nth(1).locator('[data-f="name"]').fill("B");
+  await page.fill(tid("machine-name"), "タップ確認機");
+  await page.fill(tid("machine-settings"), "1,2");
+  await page.click(tid("machine-save"));
+  await page.locator(tid("machine-item"), { hasText: "タップ確認機" }).waitFor();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("slot-tracker-v1")));
+  assert.deepEqual(saved.machines.find((m) => m.name === "タップ確認機").settings, ["1", "2"]);
+});
+
+step("スプレッドシートに自動で送られる", async (page, context) => {
+  await routeGas(context);
+  await page.fill(tid("gas-url"), GAS);
+  await page.fill(tid("gas-token"), "secret");
+  await page.locator(tid("gas-token")).blur();
+  await page.locator(tid("sync-status"), { hasText: "送信待ち 0件" }).waitFor();
+  assert.ok(posts.length >= 1);
+  assert.ok(posts.every((p) => p.token === "secret"));
+});
+
+step("届かないときは理由が出て、送信待ちが残る", async (page) => {
+  gasMode = "down";
+  await page.click(tid("shop-new"));
+  await page.fill(tid("shop-name"), "圏外店");
+  await page.click(tid("shop-save"));
+  await page.locator(tid("sync-status"), { hasText: "送信待ち 1件" }).waitFor();
+  await page.locator(tid("sync-error"), { hasText: "公開設定" }).waitFor();
+});
+
+step("アプリに戻ったときに送る", async (page) => {
+  gasMode = "ok";
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator(tid("sync-status"), { hasText: "送信待ち 0件" }).waitFor();
+  assert.equal(await page.textContent(tid("sync-error")), "");
+});
+
+step("送信待ちがなくても「今すぐ送信」で接続を確かめる", async (page) => {
+  await page.click(tid("sync-now"));
+  await page.locator(tid("sync-message"), { hasText: "接続を確認しました" }).waitFor();
+  gasMode = "down";
+  await page.click(tid("sync-now"));
+  await page.locator(tid("sync-error"), { hasText: "公開設定" }).waitFor();
+  gasMode = "ok";
+});
+
+step("書き出しは共有シートで渡し、読み込みで戻せる", async (page) => {
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async ({ files }) => { window.__shared = await files[0].text(); window.__sharedName = files[0].name; };
+  });
+  await page.reload();
+  await page.click(tid("tab-settings"));
+  await page.click(tid("export"));
+  await page.waitForFunction(() => !!window.__shared);
+  const { text, name } = await page.evaluate(() => ({ text: window.__shared, name: window.__sharedName }));
+  assert.match(name, /^slot-tracker-\d{4}-\d{2}-\d{2}\.json$/);
+  const data = JSON.parse(text);
+  assert.equal(data.app, "slot-tracker");
+  data.shops.push({ id: "imp", name: "インポート店", rate: 20, updatedAt: "t" });
+  const input = page.locator('input[type="file"]');
+  await input.setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data)) });
+  await page.locator(tid("shop-item"), { hasText: "インポート店" }).waitFor();
+  // 同じファイルをもう一度選んでも反応する
+  assert.equal(await input.inputValue(), "");
+});
+
+step("Safari のデータは引き継がれないことを案内する", async (page) => {
+  await page.evaluate(() => localStorage.removeItem("slot-tracker-banner-closed"));
+  await page.reload();
+  assert.match(await page.textContent(tid("install-banner")), /引き継がれません/);
+});
+
 async function main() {
   let server = null;
   let base = process.env.BASE_URL;
@@ -244,7 +350,10 @@ async function main() {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  page.on("console", (m) => {
+    // 「届かないとき」の確認で意図的に切った Apps Script への通信は除く
+    if (m.type() === "error" && !String(m.location()?.url || "").startsWith("https://script.google.com/")) errors.push(m.text());
+  });
   page.on("dialog", (d) => d.accept());
   page.setDefaultTimeout(5000);
   let failed = 0;

@@ -2,7 +2,7 @@
 import { h } from "./dom.js";
 import { parseNumber, toProbability, fromProbability, newId } from "../util.js";
 import { upsertMachine, upsertShop, deleteMachine, deleteShop } from "../state.js";
-import { fetchDump, restore, syncErrorMessage } from "../sync.js";
+import { fetchDump, restore, syncErrorMessage, ping } from "../sync.js";
 import { exportJSON, importJSON } from "../backup.js";
 import { todayISO } from "../util.js";
 
@@ -122,6 +122,23 @@ function openMachine(ctx, m, { copy = false } = {}) {
   ctx.rerender();
 }
 
+/** 設定の並びの入力を下書きに反映する。変わったら true。 */
+function applySettings(d) {
+  const s = parseSettings(d.settingsText);
+  if (!s.length || s.join(",") === d.settings.join(",")) return false;
+  d.settings = s;
+  for (const it of d.items) {
+    it.valueText = grow(it.valueText, s.length, "");
+    it.allowed = grow(it.allowed, s.length, false);
+  }
+  return true;
+}
+
+/** 入力途中で設定が一時的に減っても値を失わないよう、配列は伸ばすだけにする（保存時に切り詰める） */
+function grow(arr, n, fill) {
+  return arr.length >= n ? arr : resize(arr, n, fill);
+}
+
 function resize(arr, n, fill) {
   return Array.from({ length: n }, (_, i) => (i < arr.length ? arr[i] : fill));
 }
@@ -132,24 +149,19 @@ function renderMachineEditor(root, ctx) {
   root.append(h("h1", {}, d.id ? "機種を編集" : "機種を追加"));
   root.append(h("label", { class: "field" }, "機種名",
     h("input", { testid: "machine-name", value: d.name, oninput: (e) => { d.name = e.target.value; } })));
+  // 設定の並びは入力中にその場で項目欄だけを描き直す。
+  // 入力欄から離れたとき（blur）に描き直すと、ボタンの位置がずれて直後のタップが消えるため。
+  const itemsBox = h("div", {});
+  const drawItems = () => itemsBox.replaceChildren(...d.items.map((it, idx) => renderItem(d, it, idx, rerender)));
   root.append(h("label", { class: "field" }, "設定の並び（カンマ区切り）",
     h("input", {
       testid: "machine-settings", value: d.settingsText,
-      oninput: (e) => { d.settingsText = e.target.value; },
-      onchange: () => {
-        const s = parseSettings(d.settingsText);
-        if (!s.length) return;
-        d.settings = s;
-        for (const it of d.items) {
-          it.valueText = resize(it.valueText, s.length, "");
-          it.allowed = resize(it.allowed, s.length, false);
-        }
-        rerender();
-      },
+      oninput: (e) => { d.settingsText = e.target.value; if (applySettings(d)) drawItems(); },
     })));
 
   root.append(h("h2", {}, "数える項目"));
-  d.items.forEach((it, idx) => root.append(renderItem(d, it, idx, rerender)));
+  drawItems();
+  root.append(itemsBox);
   root.append(h("div", { class: "actions" }, h("button", {
     testid: "item-add",
     onclick: () => {
@@ -233,6 +245,7 @@ function renderItem(d, it, idx, rerender) {
 
 function saveMachine(ctx) {
   const d = view.draft;
+  applySettings(d);
   if (!d.name.trim()) { view.error = "機種名を入れてください"; return ctx.rerender(); }
   if (!d.settings.length) { view.error = "設定の並びを入れてください"; return ctx.rerender(); }
   if (d.items.some((it) => !it.name.trim())) { view.error = "名前のない項目があります"; return ctx.rerender(); }
@@ -282,6 +295,7 @@ function renderSync(root, ctx) {
   root.append(h("h2", {}, "スプレッドシート連携"));
   const status = h("p", { class: "muted", testid: "sync-status" }, syncStatusText(state));
   const err = h("p", { class: "error", testid: "sync-error" }, s.lastSyncError ? syncErrorMessage(s.lastSyncError) : "");
+  const msg = h("p", { class: "plus", testid: "sync-message" });
   const refresh = () => {
     status.textContent = syncStatusText(state);
     err.textContent = state.settings.lastSyncError ? syncErrorMessage(state.settings.lastSyncError) : "";
@@ -297,11 +311,20 @@ function renderSync(root, ctx) {
         onchange: (e) => { s.gasUrl = e.target.value.trim(); ctx.save(); } })),
     h("label", { class: "field" }, "合言葉",
       h("input", { testid: "gas-token", value: s.token, onchange: (e) => { s.token = e.target.value.trim(); ctx.save(); } })),
-    status, err,
+    status, err, msg,
     h("div", { class: "actions" },
       h("button", { testid: "sync-now", onclick: async () => {
-        if (!state.settings.gasUrl) { state.settings.lastSyncError = "NOT_CONFIGURED"; refresh(); return; }
-        await ctx.sync();
+        msg.textContent = "";
+        if (!state.settings.gasUrl || !state.settings.token) { state.settings.lastSyncError = "NOT_CONFIGURED"; refresh(); return; }
+        if (state.outbox.length) {
+          await ctx.sync();
+          if (!state.settings.lastSyncError) msg.textContent = "送信しました";
+        } else {
+          const r = await ping(state);
+          state.settings.lastSyncError = r.ok ? null : r.error;
+          ctx.save();
+          if (r.ok) msg.textContent = "接続を確認しました";
+        }
         refresh();
       } }, "今すぐ送信"),
       h("button", { testid: "sync-restore", onclick: () => restoreFromSheet(ctx, err) }, "スプレッドシートから復元"))));
@@ -329,6 +352,7 @@ function renderBackup(root, ctx) {
   const file = h("input", { type: "file", accept: "application/json,.json", style: "display:none",
     onchange: async (e) => {
       const f = e.target.files[0];
+      e.target.value = ""; // 同じファイルをもう一度選んでも反応するように
       if (!f) return;
       if (!confirm("端末のデータをこのファイルの内容で置き換えますか？")) return;
       try {
@@ -343,14 +367,27 @@ function renderBackup(root, ctx) {
   root.append(h("div", { class: "card" },
     h("p", { class: "muted" }, "スプレッドシート連携が使えないときの予備です。"),
     h("div", { class: "actions" },
-      h("button", { testid: "export", onclick: () => {
-        const blob = new Blob([exportJSON(state)], { type: "application/json" });
-        const a = h("a", { href: URL.createObjectURL(blob), download: `slot-tracker-${todayISO()}.json` });
-        document.body.append(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      } }, "書き出し"),
+      h("button", { testid: "export", onclick: () => exportFile(state) }, "書き出し"),
       h("button", { testid: "import", onclick: () => file.click() }, "読み込み")),
     file));
+}
+
+// iPhone のホーム画面アプリではダウンロードリンクが不安定なので、使えるときは共有シートで渡す
+async function exportFile(state) {
+  const name = `slot-tracker-${todayISO()}.json`;
+  const text = exportJSON(state);
+  const file = new File([text], name, { type: "application/json" });
+  if (navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+  const a = h("a", { href: URL.createObjectURL(file), download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }

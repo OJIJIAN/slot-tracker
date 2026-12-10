@@ -10,12 +10,23 @@ function fakeSheet(name) {
   const rows = [];
   return {
     name, rows,
-    getDataRange: () => ({ getValues: () => rows.map((r) => r.slice()) }),
+    reads: 0, writes: 0,
+    getDataRange() { this.reads++; return { getValues: () => rows.map((r) => r.slice()) }; },
     getLastRow: () => rows.length,
     appendRow: (r) => { rows.push([...r]); },
-    getRange: (row, col, nr, nc) => ({
-      setValues: (vals) => { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) rows[row - 1 + i][col - 1 + j] = vals[i][j]; },
-    }),
+    getRange(row, col, nr, nc) {
+      const sheet = this;
+      return {
+        setValues: (vals) => {
+          sheet.writes++;
+          assert.equal(vals.length, nr);
+          for (let i = 0; i < nr; i++) {
+            rows[row - 1 + i] = rows[row - 1 + i] || [];
+            for (let j = 0; j < nc; j++) rows[row - 1 + i][col - 1 + j] = vals[i][j];
+          }
+        },
+      };
+    },
     deleteRow: (row) => { rows.splice(row - 1, 1); },
   };
 }
@@ -117,4 +128,36 @@ test("dump で json 列から全件が戻る", () => {
 test("不正な本文", () => {
   const { ctx } = load();
   assert.deepEqual(JSON.parse(ctx.doPost({ postData: { contents: "{bad" } }).text), { ok: false, error: "BAD_REQUEST" });
+});
+
+test("ping", () => {
+  const { ctx } = load();
+  assert.deepEqual(get(ctx, { action: "ping", token: "secret" }), { ok: true });
+});
+
+test("たくさんの op でもシートの読み込みは 1 回、新しい行はまとめて書く", () => {
+  const { ctx, sheets } = load();
+  post(ctx, { token: "secret", ops: [{ op: "upsert", kind: "record", id: "r0", data: record({ id: "r0" }) }] });
+  const sh = sheets.get("記録");
+  sh.reads = 0; sh.writes = 0;
+  const ops = [];
+  for (let i = 0; i < 300; i++) ops.push({ op: "upsert", kind: "record", id: `r${i}`, data: record({ id: `r${i}`, balance: i }) });
+  assert.deepEqual(post(ctx, { token: "secret", ops }), { ok: true, applied: 300 });
+  assert.equal(sh.reads, 1);
+  assert.ok(sh.writes <= 2, `writes=${sh.writes}`);
+  assert.equal(sh.rows.length, 301);
+  assert.equal(JSON.parse(sh.rows[1][14]).balance, 0);
+  assert.equal(JSON.parse(sh.rows[300][14]).balance, 299);
+});
+
+test("同じリクエスト内で追加してから削除・更新しても正しい", () => {
+  const { ctx, sheets } = load();
+  post(ctx, { token: "secret", ops: [
+    { op: "upsert", kind: "shop", id: "a", data: { id: "a", name: "A", rate: 20, updatedAt: "t" } },
+    { op: "upsert", kind: "shop", id: "b", data: { id: "b", name: "B", rate: 20, updatedAt: "t" } },
+    { op: "upsert", kind: "shop", id: "a", data: { id: "a", name: "A2", rate: 20, updatedAt: "t" } },
+    { op: "delete", kind: "shop", id: "b" },
+    { op: "upsert", kind: "shop", id: "c", data: { id: "c", name: "C", rate: 20, updatedAt: "t" } },
+  ] });
+  assert.deepEqual(sheets.get("店").rows.map((r) => r.slice(0, 2)), [["id", "店名"], ["a", "A2"], ["c", "C"]]);
 });
