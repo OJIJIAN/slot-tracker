@@ -51,5 +51,33 @@ document.getElementById("tabs").addEventListener("click", (e) => {
 });
 window.addEventListener("online", trySync);
 
+// ホーム画面から開かれていなければ追加方法を案内する
+const BANNER_KEY = "slot-tracker-banner-closed";
+function showInstallBanner() {
+  const standalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+  const el = document.getElementById("banner");
+  if (standalone || storage.getItem(BANNER_KEY) === "1") return;
+  el.dataset.testid = "install-banner";
+  el.replaceChildren();
+  const p = document.createElement("p");
+  p.textContent = "Safari の共有ボタン →「ホーム画面に追加」から追加して使ってください。追加しないと、しばらく開かなかったときにデータが消えることがあります。";
+  const close = document.createElement("button");
+  close.className = "small";
+  close.dataset.testid = "install-banner-close";
+  close.textContent = "閉じる";
+  close.addEventListener("click", () => {
+    storage.setItem(BANNER_KEY, "1");
+    el.replaceChildren();
+    delete el.dataset.testid;
+  });
+  el.append(p, close);
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+navigator.storage?.persist?.().catch(() => {});
+
+showInstallBanner();
 render();
 trySync();

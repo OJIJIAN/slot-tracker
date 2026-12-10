@@ -197,7 +197,43 @@ step("記録を削除する", async (page) => {
   assert.equal(await page.locator(tid("record-item")).count(), 0);
 });
 
-// （Task 10 以降の手順はここに追加）
+// ---------- Task 10: ホーム画面アプリ化とオフライン ----------
+step("ホーム画面への追加を案内し、閉じられる", async (page) => {
+  await page.reload();
+  await page.locator(tid("install-banner")).waitFor();
+  await page.click(tid("install-banner-close"));
+  await page.locator(tid("install-banner")).waitFor({ state: "detached" });
+  await page.reload();
+  await page.locator(tid("tab-counter")).waitFor();
+  assert.equal(await page.locator(tid("install-banner")).count(), 0);
+});
+
+step("manifest とアイコンが取得できる", async (page) => {
+  const r = await page.evaluate(async () => {
+    const link = document.querySelector('link[rel="manifest"]');
+    const m = await (await fetch(link.href)).json();
+    const icon = await fetch(new URL(m.icons[0].src, link.href));
+    const touch = await fetch(document.querySelector('link[rel="apple-touch-icon"]').href);
+    return { name: m.name, display: m.display, icon: icon.status, touch: touch.status };
+  });
+  assert.deepEqual(r, { name: "スロット記録", display: "standalone", icon: 200, touch: 200 });
+});
+
+step("オフラインでも開ける", async (page, context) => {
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    await page.click(tid("tab-settings"));
+    await page.locator(tid("machine-item"), { hasText: "テスト機" }).waitFor();
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
+
 
 async function main() {
   let server = null;
