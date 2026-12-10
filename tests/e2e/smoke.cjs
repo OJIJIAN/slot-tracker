@@ -93,7 +93,79 @@ step("店の名前を変える", async (page) => {
   await page.locator(tid("shop-item"), { hasText: "テスト店2" }).waitFor();
 });
 
-// （Task 8 以降の手順はここに追加）
+// ---------- Task 8: カウント画面 ----------
+const pct = async (page, label) => Number((await page.textContent(tid(`prob-${label}`))).replace("%", ""));
+
+step("台データ付きでカウントを始める", async (page) => {
+  await page.click(tid("tab-counter"));
+  await page.selectOption(tid("start-machine"), { label: "テスト機" });
+  await page.selectOption(tid("start-shop"), { label: "テスト店2" });
+  await page.fill(tid("start-games"), "1000");
+  await page.fill(tid("start-count-0"), "4");
+  await page.click(tid("start"));
+  await page.locator(tid("games")).waitFor();
+});
+
+step("全角でゲーム数を入れると自分のゲーム数が出る", async (page) => {
+  await page.fill(tid("games"), "１５００");
+  assert.match(await page.textContent(tid("own-games")), /500G/);
+});
+
+step("+1 と −1", async (page) => {
+  await page.click(tid("plus-0"));
+  await page.click(tid("plus-0"));
+  await page.click(tid("plus-1"));
+  await page.click(tid("minus-1"));
+  await page.click(tid("minus-1"));
+  assert.equal((await page.textContent(tid("count-0"))).trim(), "2");
+  assert.equal((await page.textContent(tid("count-1"))).trim(), "0");
+});
+
+step("推測の % の合計は 100 前後", async (page) => {
+  const sum = (await pct(page, "1")) + (await pct(page, "6"));
+  assert.ok(sum >= 99 && sum <= 101, `sum=${sum}`);
+});
+
+step("投資を足す", async (page) => {
+  for (let i = 0; i < 3; i++) await page.click(tid("cash-plus"));
+  assert.equal(await page.inputValue(tid("cash-in")), "3000");
+});
+
+step("再読み込みしてもカウントが残る", async (page) => {
+  await page.reload();
+  await page.locator(tid("games")).waitFor();
+  assert.equal(await page.inputValue(tid("games")), "1500");
+  assert.equal((await page.textContent(tid("count-0"))).trim(), "2");
+  assert.equal(await page.inputValue(tid("cash-in")), "3000");
+});
+
+step("確定演出で設定1が 0%", async (page) => {
+  await page.click(tid("plus-2"));
+  assert.equal(await pct(page, "1"), 0);
+  assert.equal(await pct(page, "6"), 100);
+});
+
+step("ゲーム数が開始時より小さいと推測を出さない", async (page) => {
+  await page.fill(tid("games"), "900");
+  assert.match(await page.textContent(tid("estimate-msg")), /ゲーム数を入力してください/);
+  await page.fill(tid("games"), "1500");
+  await page.locator(tid("prob-6")).waitFor();
+});
+
+step("終了して記録", async (page) => {
+  await page.click(tid("finish"));
+  await page.fill(tid("medal-out"), "800");
+  assert.equal((await page.textContent(tid("finish-balance"))).trim(), "+13,000円");
+  await page.click(tid("finish-save"));
+  await page.locator('[data-testid="tab-stats"].active').waitFor();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("slot-tracker-v1")));
+  assert.equal(saved.session, null);
+  assert.equal(saved.records.length, 1);
+  assert.equal(saved.records[0].balance, 13000);
+  assert.equal(saved.records[0].shopName, "テスト店2");
+});
+
+// （Task 9 以降の手順はここに追加）
 
 async function main() {
   let server = null;

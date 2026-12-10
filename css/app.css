@@ -46,3 +46,21 @@ nav#tabs button.active { color: var(--accent); font-weight: 700; }
 #banner:empty { display: none; }
 #banner { background: #3a2f12; color: #ffe2a6; padding: calc(10px + env(safe-area-inset-top)) 14px 10px; font-size: 14px; display: flex; gap: 10px; align-items: flex-start; }
 #banner p { margin: 0; flex: 1; }
+.counter-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.counter-item { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 8px; }
+.counter-info { flex: 1; min-width: 0; }
+.counter-name { font-weight: 700; }
+.counter-item .count { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.counter-item .rate { color: var(--sub); font-size: 14px; margin-left: 6px; }
+.counter-item .use { display: flex; align-items: center; gap: 4px; color: var(--sub); font-size: 12px; }
+.counter-item .use input { width: 16px; height: 16px; min-height: 16px; }
+.minus-btn { min-width: 48px; min-height: 48px; color: var(--sub); }
+.plus-btn { min-width: 96px; min-height: 64px; font-size: 22px; font-weight: 700; background: #23402f; border-color: #2f6b4b; color: #d9ffe9; }
+.counter-item.confirm .plus-btn { background: #4a2f12; border-color: #8a5a1f; color: #ffe2a6; font-size: 18px; }
+.bar-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.bar-label { width: 52px; font-size: 14px; color: var(--sub); }
+.bar { flex: 1; height: 16px; background: var(--panel2); border-radius: 8px; overflow: hidden; }
+.bar-fill { display: block; height: 100%; background: #5b7fd6; }
+.bar-fill.best { background: var(--accent); }
+.bar-value { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
