@@ -6,7 +6,7 @@ import { fetchDump, restore, syncErrorMessage, ping } from "../sync.js";
 import { exportJSON, importJSON } from "../backup.js";
 import { todayISO } from "../util.js";
 
-const GUIDE_URL = "docs/setup-guide.md";
+const GUIDE_URL = "https://github.com/OJIJIAN/slot-tracker/blob/main/docs/setup-guide.md";
 let view = { mode: "list" };
 let syncListener = null;
 

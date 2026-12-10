@@ -2,7 +2,7 @@
 // 版（VERSION）ごとのキャッシュに全ファイルをまとめて入れ、その版のキャッシュだけから返す。
 // 1 ファイルずつ取り直すと、更新が途中で途切れたときに新旧のファイルが混ざって開けなくなるため。
 // アプリのファイルを変えたら `npm run bump` で VERSION を更新する（テストで確認している）。
-const VERSION = "1af3dc81b855";
+const VERSION = "891eba46fc25";
 const CACHE = `slot-tracker-${VERSION}`;
 const APP_FILES = [
   "./",

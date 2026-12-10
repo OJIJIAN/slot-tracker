@@ -7,7 +7,7 @@ iPhone のホーム画面から使う、パチスロの記録ツールです。
 - 機種ごとの設定別の数値は自分で登録（ゲーム数あたり・ボーナス回数あたり・確定演出に対応）
 - オフラインで動作し、データは iPhone と自分の Google スプレッドシートに保存
 
-**使う：** https://&lt;ユーザー名&gt;.github.io/slot-tracker/
+**使う：** https://ojijian.github.io/slot-tracker/
 **設定手順：** [docs/setup-guide.md](docs/setup-guide.md)
 
 ## 開発者向け

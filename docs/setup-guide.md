@@ -8,7 +8,7 @@ Google の画面は時期によって表記が少し変わることがありま�
 ## 1. iPhone のホーム画面に追加する
 
 1. iPhone の **Safari** でツールの URL を開きます。
-   URL：`https://<ユーザー名>.github.io/slot-tracker/`
+   URL：`https://ojijian.github.io/slot-tracker/`
 2. 画面下の **共有ボタン**（四角から上向き矢印が出ているアイコン）を押します。
 3. **「ホーム画面に追加」** を選び、右上の **「追加」** を押します。
 4. 以後は、ホーム画面の「スロット記録」アイコンから開いてください。
@@ -25,7 +25,7 @@ Google の画面は時期によって表記が少し変わることがありま�
 2. 上のメニューの **「拡張機能」→「Apps Script」** を押します。新しいタブでスクリプトの編集画面が開きます。
 3. 編集画面にもとからある `function myFunction() { ... }` をすべて消します。
 4. 次のページを開き、中身をすべてコピーして、編集画面に貼り付けます。
-   `https://raw.githubusercontent.com/<ユーザー名>/slot-tracker/main/gas/Code.gs`
+   `https://raw.githubusercontent.com/OJIJIAN/slot-tracker/main/gas/Code.gs`
 5. 4 行目の
    ```
    const TOKEN = "ここに合言葉を入れる";
