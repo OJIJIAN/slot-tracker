@@ -64,3 +64,11 @@ nav#tabs button.active { color: var(--accent); font-weight: 700; }
 .bar-fill { display: block; height: 100%; background: #5b7fd6; }
 .bar-fill.best { background: var(--accent); }
 .bar-value { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.summary .big-total { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 4px 0 8px; }
+.chart { width: 100%; height: auto; display: block; }
+.chart-legend { font-size: 12px; margin-top: 4px; }
+.table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.table th { text-align: left; color: var(--sub); font-weight: 500; font-size: 13px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.table td { padding: 8px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.table td:nth-child(n+2), .table th:nth-child(n+2) { text-align: right; }
+.chart-legend span:nth-child(2) { flex: 2; white-space: nowrap; }

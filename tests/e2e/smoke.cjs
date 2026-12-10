@@ -165,7 +165,39 @@ step("終了して記録", async (page) => {
   assert.equal(saved.records[0].shopName, "テスト店2");
 });
 
-// （Task 9 以降の手順はここに追加）
+// ---------- Task 9: 収支画面と記録一覧 ----------
+step("収支タブに記録が出る", async (page) => {
+  assert.equal((await page.textContent(tid("total"))).trim(), "+13,000円");
+  assert.match(await page.textContent(tid("by-machine")), /テスト機/);
+  assert.match(await page.textContent(tid("winrate")), /100%/);
+});
+
+step("記録を編集すると収支が変わる", async (page) => {
+  await page.click(tid("tab-records"));
+  await page.locator(tid("record-item")).first().click();
+  await page.fill(tid("rec-medal-out"), "500");
+  await page.click(tid("rec-save"));
+  await page.click(tid("tab-stats"));
+  assert.equal((await page.textContent(tid("total"))).trim(), "+7,000円");
+});
+
+step("前月は 0 円", async (page) => {
+  await page.click(tid("month-prev"));
+  assert.equal((await page.textContent(tid("total"))).trim(), "0円");
+  assert.match(await page.textContent(tid("count")), /0件/);
+  await page.click(tid("period-all"));
+  assert.equal((await page.textContent(tid("total"))).trim(), "+7,000円");
+});
+
+step("記録を削除する", async (page) => {
+  await page.click(tid("tab-records"));
+  await page.locator(tid("record-item")).first().click();
+  await page.click(tid("rec-delete"));
+  await page.locator(tid("records-empty")).waitFor();
+  assert.equal(await page.locator(tid("record-item")).count(), 0);
+});
+
+// （Task 10 以降の手順はここに追加）
 
 async function main() {
   let server = null;
